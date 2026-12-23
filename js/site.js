@@ -306,7 +306,7 @@ function vueMerci() {
     if (d.paiement === 'carte') {
       vue.innerHTML = `<div class="large page"><div class="titre-page"><p class="sur">Commande ${esc(d.reference)}</p><h1 tabindex="-1">Merci pour votre commande</h1></div>
         <p id="etat-paiement">Votre paiement par carte est en cours de confirmation.</p>
-        <p>Dès qu’il est confirmé, vous recevez un mail avec le détail de votre commande, sous quelques minutes. S’il n’arrive pas, regardez dans les courriers indésirables. La fabrication démarre aussitôt.</p>
+        <p id="suite-paiement">Dès qu’il est confirmé, vous recevez un mail avec le détail de votre commande, sous quelques minutes. S’il n’arrive pas, regardez dans les courriers indésirables. La fabrication démarre aussitôt.</p>
         <p style="margin-top:20px"><a class="btn" href="#boutique">Revenir à la boutique</a></p></div>`;
       suivrePaiement(d, 0);
       return;
@@ -338,7 +338,11 @@ function suivrePaiement(d, n) {
   appeler('brasa_etat_commande', { p: { reference: d.reference, jeton: d.jeton } }).then(r => {
     const e = $('#etat-paiement');
     if (!e) return;
-    if (r && r.paye) e.innerHTML = '<b>Votre paiement par carte est confirmé.</b>';
+    if (r && r.paye) {
+      e.innerHTML = '<b>Votre paiement par carte est confirmé.</b>';
+      const suite = $('#suite-paiement');
+      if (suite) suite.textContent = 'Vous recevez un mail avec le détail de votre commande, sous quelques minutes. S’il n’arrive pas, regardez dans les courriers indésirables. La fabrication démarre aussitôt.';
+    }
     else setTimeout(() => suivrePaiement(d, n + 1), 2500);
   }).catch(() => {});
 }
