@@ -7,3 +7,5 @@ const SITE = {
   base: 'https://bmvytqfddrfgcgokoxfn.supabase.co',
   cle: 'sb_publishable_tGwuRROW7-AjWdE8K8ZbFA_R8_V2LUU'
 };
+/* Essai privé du paiement par carte avant son ouverture à tous : atelierbrasa.fr/?carte=essai */
+if (SITE.mode === 'virement' && /[?&]carte=essai(&|$)/.test(location.search)) SITE.mode = 'carte';

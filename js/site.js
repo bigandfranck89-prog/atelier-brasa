@@ -10,7 +10,7 @@ const produit = id => PRODUITS.find(p => p.id === id);
 const photo = (p, i = 0) => 'img/' + p.img[i];
 const borne = n => Math.min(20, Math.max(1, n));
 
-let etat = { panier: [], zone: 'fr', paiement: 'carte', saisie: {}, choix: {}, filtre: 'tout', vu: {}, origine: '', derniere: null };
+let etat = { panier: [], zone: 'fr', paiement: 'carte', saisie: {}, choix: {}, filtre: 'tout', vu: {}, origine: '', derniere: null, attente: null };
 let courant = null; // le produit affiché, s'il y en a un
 
 function garder() {
@@ -27,6 +27,11 @@ async function appeler(fonction, corps) {
   });
   if (!r.ok) throw new Error('refus ' + r.status);
   return r.status === 204 ? null : r.json();
+}
+
+async function appelerFonction(nom, corps) {
+  const r = await fetch(`${SITE.base}/functions/v1/${nom}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+  return r.json();
 }
 
 const REFUS = {
@@ -298,6 +303,14 @@ function vueMerci() {
   if (SITE.mode !== 'apercu') {
     if (!d) return vueAccueil();
     document.title = 'Merci · Atelier Brasa';
+    if (d.paiement === 'carte') {
+      vue.innerHTML = `<div class="large page"><div class="titre-page"><p class="sur">Commande ${esc(d.reference)}</p><h1 tabindex="-1">Merci pour votre commande</h1></div>
+        <p id="etat-paiement">Votre paiement par carte est en cours de confirmation.</p>
+        <p>Dès qu’il est confirmé, vous recevez un mail avec le détail de votre commande, sous quelques minutes. S’il n’arrive pas, regardez dans les courriers indésirables. La fabrication démarre aussitôt.</p>
+        <p style="margin-top:20px"><a class="btn" href="#boutique">Revenir à la boutique</a></p></div>`;
+      suivrePaiement(d, 0);
+      return;
+    }
     const suite = d.paiement === 'carte' ? 'La fabrication démarre dès que le paiement est confirmé.'
       : d.rib ? `Nos coordonnées bancaires sont dans ce mail. Montant du virement : <b>${eur(d.total)}</b>, avec la référence <b>${esc(d.reference)}</b>. La fabrication démarre à la réception du virement.`
       : `Nous vous envoyons nos coordonnées bancaires par mail sous 24 heures, pour un virement de <b>${eur(d.total)}</b>. La fabrication démarre à la réception du virement.`;
@@ -318,6 +331,16 @@ function vueMerci() {
       <li>L’atelier reçoit la commande, notée « en attente du virement ».</li>
       <li>À la réception du virement, la fabrication démarre.</li>`}</ul>
     <p style="margin-top:20px"><a class="btn" href="#boutique">Revenir à la boutique</a></p></div>`;
+}
+
+function suivrePaiement(d, n) {
+  if (!d.jeton || n > 8) return;
+  appeler('brasa_etat_commande', { p: { reference: d.reference, jeton: d.jeton } }).then(r => {
+    const e = $('#etat-paiement');
+    if (!e) return;
+    if (r && r.paye) e.innerHTML = '<b>Votre paiement par carte est confirmé.</b>';
+    else setTimeout(() => suivrePaiement(d, n + 1), 2500);
+  }).catch(() => {});
 }
 
 function vueSurMesure() {
@@ -369,6 +392,19 @@ function vueRib(code) {
     </form></div>`;
 }
 
+/* Page réservée à l'atelier : Franck y colle lui-même les deux clés du compte de paiement. Elles ne sont ni affichées ni renvoyées. */
+function vueCles(code) {
+  document.title = 'Réglage · Atelier Brasa';
+  vue.innerHTML = `<div class="large page"><div class="titre-page"><h1 tabindex="-1">Les clés du paiement par carte</h1></div>
+    <p>Page réservée à l’atelier. Colle ici les deux clés copiées dans le compte de paiement. Elles ne s’affichent pas et ne sont jamais renvoyées.</p>
+    <form id="cles" data-code="${esc(code)}" novalidate autocomplete="off" style="margin-top:22px">
+      <div class="champ"><label for="k-cle">1. Clé de paiement <small>(commence par rk_ ou sk_)</small></label><input id="k-cle" class="masquee" type="text" autocomplete="off" spellcheck="false"></div>
+      <div class="champ"><label for="k-sig">2. Clé de confirmation <small>(commence par whsec_)</small></label><input id="k-sig" class="masquee" type="text" autocomplete="off" spellcheck="false"></div>
+      <button class="btn" type="submit">Enregistrer</button>
+      <div class="retour-form" role="status"></div>
+    </form></div>`;
+}
+
 function vueTexte(id) {
   document.title = PAGES[id].titre + ' · Atelier Brasa';
   const texte = PAGES[id].html.replace('{paiement}', CARTE ? 'Par carte bancaire, sur une page de paiement sécurisée, ou par virement.' : 'Par virement bancaire. Nos coordonnées bancaires vous sont envoyées par mail après la commande.');
@@ -397,10 +433,11 @@ function rendre(premier) {
   else if (h === 'sur-mesure') vueSurMesure();
   else if (h === 'retractation') vueRetractation();
   else if (h.startsWith('rib-')) vueRib(h.slice(4));
+  else if (h.startsWith('cles-')) vueCles(h.slice(5));
   else if (PAGES[h]) vueTexte(h);
   else vueAccueil();
   majEntete(h);
-  if (SITE.mode !== 'apercu' && !h.startsWith('rib-')) appeler('brasa_visite', { p_page: h }).catch(() => {});
+  if (SITE.mode !== 'apercu' && !h.startsWith('rib-') && !h.startsWith('cles-')) appeler('brasa_visite', { p_page: h }).catch(() => {});
   if (!premier) { window.scrollTo(0, 0); $('h1', vue)?.focus({ preventScroll: true }); }
 }
 
@@ -448,6 +485,15 @@ async function commander(f) {
       client: { prenom: saisi('c-prenom'), nom: saisi('c-nom'), mail: saisi('c-mail'), tel: saisi('c-tel'), adresse: saisi('c-adresse'), cp: saisi('c-cp'), ville: saisi('c-ville'), pays: saisi('c-pays'), mot: saisi('c-mot') },
       lignes: etat.panier.map(l => ({ pid: l.pid, fmt: l.fmt, q: l.q, v: l.v }))
     } });
+    if (r && r.ok && r.paiement === 'carte') {
+      etat.attente = { reference: r.reference, jeton: r.jeton, total: r.total }; garder();
+      bouton.textContent = 'Ouverture de la page de paiement…';
+      let s = null;
+      try { s = await appelerFonction('brasa-paiement', { reference: r.reference, jeton: r.jeton }); } catch (e) { s = null; }
+      if (s && s.ok && s.url) { location.href = s.url; return; }
+      retour.innerHTML = '<p class="message non">La page de paiement par carte ne s’ouvre pas pour le moment. Rien n’a été débité et la commande n’est pas validée. Réessayez dans un instant, ou choisissez le virement.</p>';
+      bouton.disabled = false; bouton.textContent = boutonPayer(totaux()); return;
+    }
     if (r && r.ok) { etat.derniere = r; etat.panier = []; garder(); majEntete(); location.hash = 'merci'; return; }
     retour.innerHTML = `<p class="message non">${REFUS[r && r.motif] || REFUS.erreur}</p>`;
   } catch (e) { retour.innerHTML = `<p class="message non">${REFUS.reseau}</p>`; }
@@ -464,6 +510,26 @@ async function reglerRib(f) {
     if (r && r.ok) { f.innerHTML = `<p class="message ok"><b>C’est enregistré.</b> Voici ce que les clients liront dans leur mail de confirmation :</p><pre class="rib-apercu">${esc(r.texte)}</pre>`; return; }
     const motifs = { code: 'Ce lien n’est plus valable. Demande un nouveau lien à Claude.', iban: 'L’IBAN ne semble pas juste : vérifie les chiffres.', bic: 'Le BIC ne semble pas juste.', titulaire: 'Il manque le titulaire du compte.' };
     retour.innerHTML = `<p class="message non">${motifs[r && r.motif] || 'Un problème est survenu. Réessaie dans un instant.'}</p>`;
+  } catch (e) { retour.innerHTML = '<p class="message non">La liaison n’a pas répondu. Réessaie dans un instant.</p>'; }
+  bouton.disabled = false;
+}
+
+async function reglerCles(f) {
+  const retour = f.querySelector('.retour-form'), bouton = f.querySelector('button[type=submit]');
+  const cle = $('#k-cle').value.trim(), sig = $('#k-sig').value.trim();
+  if (!cle && !sig) { retour.innerHTML = '<p class="message non">Colle au moins une des deux clés.</p>'; return; }
+  bouton.disabled = true;
+  try {
+    const r = await appeler('brasa_regler_cles', { p: { code: f.dataset.code, cle_paiement: cle, cle_signature: sig } });
+    if (r && r.ok) {
+      const noms = { paiement: 'la clé de paiement', signature: 'la clé de confirmation' };
+      if (cle) $('#k-cle').value = '';
+      if (sig) $('#k-sig').value = '';
+      retour.innerHTML = `<p class="message ok"><b>Bien reçu :</b> ${r.recu.map(x => noms[x]).join(' et ')}.${r.essai ? ' (clé d’essai)' : ''}</p>`;
+    } else {
+      const motifs = { code: 'Ce lien n’est plus valable. Demande un nouveau lien à Claude.', cle: 'La clé de paiement doit commencer par rk_ ou sk_.', signature: 'La clé de confirmation doit commencer par whsec_.', vide: 'Colle au moins une des deux clés.' };
+      retour.innerHTML = `<p class="message non">${motifs[r && r.motif] || 'Un problème est survenu. Réessaie dans un instant.'}</p>`;
+    }
   } catch (e) { retour.innerHTML = '<p class="message non">La liaison n’a pas répondu. Réessaie dans un instant.</p>'; }
   bouton.disabled = false;
 }
@@ -521,6 +587,7 @@ document.addEventListener('submit', e => {
   if (f.id === 'options') ajouter();
   else if (f.id === 'commande') commander(f);
   else if (f.id === 'rib') reglerRib(f);
+  else if (f.id === 'cles') reglerCles(f);
   else demander(f);
 });
 
@@ -533,6 +600,15 @@ function demarrer(repris) {
   etat.panier = etat.panier.filter(l => produit(l.pid));
   const de = new URLSearchParams(location.search).get('de'); // ex. atelierbrasa.fr/?de=salon : sert à savoir d'où viennent les commandes
   if (de && /^[a-z0-9-]{1,30}$/.test(de)) etat.origine = de;
+  const q = new URLSearchParams(location.search), paye = q.get('paye'), annule = q.get('annule');
+  const refOk = r => /^BR-\d{4}-\d{4,}$/.test(r || '');
+  if (refOk(paye)) {
+    const a = etat.attente && etat.attente.reference === paye ? etat.attente : null;
+    etat.derniere = { reference: paye, paiement: 'carte', total: a ? a.total : null, jeton: a ? a.jeton : null };
+    if (a) { etat.panier = []; etat.attente = null; }
+    garder();
+  }
+  if (paye || annule) history.replaceState(null, '', location.pathname + location.hash);
   const ruban = $('.apercu-site');
   if (ruban) ruban.hidden = SITE.mode !== 'apercu';
   const moyens = $('#moyens');
@@ -540,5 +616,6 @@ function demarrer(repris) {
   window.claude?.hot?.snapshot?.(() => etat);
   addEventListener('hashchange', () => rendre());
   rendre(true);
+  if (refOk(annule) && $('#retour-commande')) $('#retour-commande').innerHTML = '<p class="message non">Le paiement par carte a été annulé : rien n’a été débité et la commande n’est pas validée. Vous pouvez réessayer.</p>';
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(demarrer) : demarrer(window.claude?.hot?.data ?? {});
