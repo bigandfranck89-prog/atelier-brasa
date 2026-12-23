@@ -614,7 +614,10 @@ function demarrer(repris) {
   }
   if (paye || annule) history.replaceState(null, '', location.pathname + location.hash);
   const ruban = $('.apercu-site');
-  if (ruban) ruban.hidden = SITE.mode !== 'apercu';
+  if (ruban) {
+    ruban.hidden = SITE.mode !== 'apercu';
+    if (SITE.mode === 'apercu') ruban.innerHTML = '<b>Aperçu du site.</b> Rien n’est en ligne, aucun paiement n’est branché.';
+  }
   const moyens = $('#moyens');
   if (moyens) moyens.textContent = PAIEMENT_PHRASE;
   window.claude?.hot?.snapshot?.(() => etat);
