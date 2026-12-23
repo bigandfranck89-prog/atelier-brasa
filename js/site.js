@@ -1,6 +1,6 @@
 /* Site de l'Atelier Brasa.
    Une seule page : la vue affichée dépend de l'ancre de l'adresse (#boutique, #p-patere, #panier, #commande…).
-   Tant que le paiement n'est pas branché, rien n'est envoyé : les formulaires affichent ce qui se passera. */
+   Les commandes partent pour de vrai : paiement par carte (page de paiement Stripe) ou par virement. */
 
 const $ = (s, r = document) => r.querySelector(s);
 const vue = $('#vue');
