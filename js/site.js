@@ -354,6 +354,21 @@ function vueRetractation() {
     </form></div>`;
 }
 
+/* Page réservée à l'atelier : Franck y tape lui-même son RIB, avec un lien à usage unique. Rien n'est gardé dans le navigateur. */
+function vueRib(code) {
+  document.title = 'Réglage · Atelier Brasa';
+  vue.innerHTML = `<div class="large page"><div class="titre-page"><h1 tabindex="-1">Le RIB de l’atelier</h1></div>
+    <p>Page réservée à l’atelier. Le RIB n’est jamais affiché sur le site : il est donné seulement aux clients qui commandent par virement, dans leur mail de confirmation.</p>
+    <form id="rib" data-code="${esc(code)}" novalidate autocomplete="off" style="margin-top:22px">
+      <div class="champ"><label for="b-titulaire">Titulaire du compte <small>(exactement comme sur le RIB)</small></label><input id="b-titulaire" type="text" required autocomplete="off"></div>
+      <div class="champ"><label for="b-iban">IBAN</label><input id="b-iban" type="text" required placeholder="FR76 …" autocomplete="off" spellcheck="false"></div>
+      <div class="rang"><div class="champ"><label for="b-bic">BIC</label><input id="b-bic" type="text" required autocomplete="off" spellcheck="false"></div>
+      <div class="champ"><label for="b-banque">Banque <small>(facultatif)</small></label><input id="b-banque" type="text" autocomplete="off"></div></div>
+      <button class="btn" type="submit">Enregistrer le RIB</button>
+      <div class="retour-form" role="status"></div>
+    </form></div>`;
+}
+
 function vueTexte(id) {
   document.title = PAGES[id].titre + ' · Atelier Brasa';
   const texte = PAGES[id].html.replace('{paiement}', CARTE ? 'Par carte bancaire, sur une page de paiement sécurisée, ou par virement.' : 'Par virement bancaire. Nos coordonnées bancaires vous sont envoyées par mail après la commande.');
@@ -381,10 +396,11 @@ function rendre(premier) {
   else if (h === 'merci') vueMerci();
   else if (h === 'sur-mesure') vueSurMesure();
   else if (h === 'retractation') vueRetractation();
+  else if (h.startsWith('rib-')) vueRib(h.slice(4));
   else if (PAGES[h]) vueTexte(h);
   else vueAccueil();
   majEntete(h);
-  if (SITE.mode !== 'apercu') appeler('brasa_visite', { p_page: h }).catch(() => {});
+  if (SITE.mode !== 'apercu' && !h.startsWith('rib-')) appeler('brasa_visite', { p_page: h }).catch(() => {});
   if (!premier) { window.scrollTo(0, 0); $('h1', vue)?.focus({ preventScroll: true }); }
 }
 
@@ -436,6 +452,20 @@ async function commander(f) {
     retour.innerHTML = `<p class="message non">${REFUS[r && r.motif] || REFUS.erreur}</p>`;
   } catch (e) { retour.innerHTML = `<p class="message non">${REFUS.reseau}</p>`; }
   bouton.disabled = false; bouton.textContent = boutonPayer(totaux());
+}
+
+async function reglerRib(f) {
+  const retour = f.querySelector('.retour-form'), bouton = f.querySelector('button[type=submit]');
+  const lire = id => $('#' + id).value.trim();
+  if (!lire('b-titulaire') || !lire('b-iban') || !lire('b-bic')) { retour.innerHTML = '<p class="message non">Il manque le titulaire, l’IBAN ou le BIC.</p>'; return; }
+  bouton.disabled = true;
+  try {
+    const r = await appeler('brasa_regler_rib', { p: { code: f.dataset.code, titulaire: lire('b-titulaire'), iban: lire('b-iban'), bic: lire('b-bic'), banque: lire('b-banque') } });
+    if (r && r.ok) { f.innerHTML = `<p class="message ok"><b>C’est enregistré.</b> Voici ce que les clients liront dans leur mail de confirmation :</p><pre class="rib-apercu">${esc(r.texte)}</pre>`; return; }
+    const motifs = { code: 'Ce lien n’est plus valable. Demande un nouveau lien à Claude.', iban: 'L’IBAN ne semble pas juste : vérifie les chiffres.', bic: 'Le BIC ne semble pas juste.', titulaire: 'Il manque le titulaire du compte.' };
+    retour.innerHTML = `<p class="message non">${motifs[r && r.motif] || 'Un problème est survenu. Réessaie dans un instant.'}</p>`;
+  } catch (e) { retour.innerHTML = '<p class="message non">La liaison n’a pas répondu. Réessaie dans un instant.</p>'; }
+  bouton.disabled = false;
 }
 
 async function demander(f) {
@@ -490,6 +520,7 @@ document.addEventListener('submit', e => {
   const f = e.target;
   if (f.id === 'options') ajouter();
   else if (f.id === 'commande') commander(f);
+  else if (f.id === 'rib') reglerRib(f);
   else demander(f);
 });
 

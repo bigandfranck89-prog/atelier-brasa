@@ -217,3 +217,5 @@ h1:focus{outline:none}
 .option span{display:block}
 [hidden]{display:none!important}
 .btn:disabled{opacity:.6;cursor:wait}
+
+.rib-apercu{white-space:pre-wrap;font:400 1rem var(--texte);background:#fff;border:1.5px solid var(--trait);border-radius:10px;padding:14px 16px;margin-top:12px}
